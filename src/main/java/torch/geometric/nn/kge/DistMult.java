@@ -1,10 +1,12 @@
 package torch.geometric.nn.kge;
 
-import org.bytedeco.pytorch.*;
+import org.bytedeco.pytorch.ScalarTypeOptional;
+import org.bytedeco.pytorch.Tensor;
 
 public class DistMult extends KGEModel {
 
     public DistMult(long numNodes, long numRels, long hiddenChannels) {
+
         super(numNodes, numRels, hiddenChannels);
     }
 

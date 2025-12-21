@@ -1,63 +1,84 @@
-package torch.geometric.demo;//package org.gnn.demo;
+package torch.geometric.demo;
 
-import org.bytedeco.javacpp.PointerScope;
-import org.bytedeco.pytorch.*;
-import org.bytedeco.pytorch.global.torch;
-import torch.geometric.aggr.*;
-//import org.gnn.framework.aggr.*;
+import org.bytedeco.pytorch.ScalarTypeOptional;
+import org.bytedeco.pytorch.Tensor;
+import org.bytedeco.pytorch.TensorOptions;
+import torch.geometric.nn.PNAConv;
+import torch.geometric.nn.model.PNA;
 
 import java.util.Arrays;
 
+import static org.bytedeco.pytorch.global.torch.*;
+
 public class DemoPNA {
+
+
     public static void main(String[] args) {
-        System.out.println("=== Testing PNA (Principal Neighbourhood torch.geometric.aggr.Aggregation) Components ===");
+        // 初始化运行
+        testPNA();
+    }
 
-        long dimSize = 2; // Batch=2
-        long features = 4;
 
-        // Data: 
-        // Graph 0: 3 nodes
-        // Graph 1: 2 nodes
-        Tensor x = torch.randn(new long[]{5, features});
-        Tensor index = torch.tensor(new long[]{0, 0, 0, 1, 1});
+    public static void testPNA() {
+        System.out.println("=== Starting PNA & PNAConv Test ===");
 
-        try (PointerScope scope = new PointerScope()) {
-            // 1. 构建基础聚合器组合: Mean, Max, Min, Std
-            MultiAggregation aggregators = new MultiAggregation(
-                    new MeanAggregation(),
-                    new MaxAggregation(),
-                    new MinAggregation(),
-                    new StdAggregation()
-            );
+        // 1. 准备基础参数
+        long inChannels = 16;
+        long hiddenChannels = 32;
+        long outChannels = 64;
+        int numLayers = 2;
+        double avgDegree = 1.0; // 简单起见，设为 1.0
 
-//            System.out.println("Aggregators: " + aggregators);
-            // 2. 构建 Degree Scaler
-            // 假设 avg_deg = 2.5
-            // Scalers: Identity, Amplification, Attenuation
-            DegreeScalerAggregation pna = new DegreeScalerAggregation(
-                    2.5,
-                    Arrays.asList("identity", "amplification", "attenuation"),
-                    aggregators
-            );
+        String[] aggregators = {"mean", "max", "sum"};
+        String[] scalers = {"identity", "amplification", "attenuation"};
 
-            System.out.println("PNA Structure initialized.");
+        // 2. 构造模拟数据
+        // 5 个节点，每个节点 16 维特征
+        Tensor x = randn(new long[]{5, inChannels},
+                new TensorOptions().dtype(new ScalarTypeOptional(ScalarType.Float)));
 
-            // 3. Forward
-            Tensor out = pna.forward(x, index, dimSize);
+        // 构造边索引 [2, 6]：一个简单的有向图
+        // 0 -> 1, 1 -> 2, 2 -> 3, 3 -> 4, 4 -> 0, 0 -> 2
+        long[] edgeData = {0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 2};
+        Tensor edgeIndex = tensor(edgeData,
+                new TensorOptions().dtype(new ScalarTypeOptional(ScalarType.Long))).view(2, 6);
 
-            // 4. Check Output Shape
-            // 4 aggregators * 3 scalers * features = 12 * features
-            System.out.println("Input Shape: " + Arrays.toString(x.shape()));
-            System.out.println("Output Shape: " + Arrays.toString(out.shape()));
+        try {
+            // --- 测试单层 PNAConv ---
+            System.out.println("Testing Single PNAConv Layer...");
+            PNAConv conv = new PNAConv(inChannels, hiddenChannels, aggregators, scalers, avgDegree);
 
-            long expectedFeatures = 4 * 3 * features;
-            if (out.size(1) == expectedFeatures) {
-                System.out.println("PASS: Output feature dimension matches PNA formula.");
-            } else {
-                System.err.println("FAIL: Expected " + expectedFeatures + " features.");
-            }
+            Tensor convOut = conv.forward(x, edgeIndex);
+            System.out.println("PNAConv Output Shape: " + Arrays.toString(convOut.shape()));
+            // 验证维度是否匹配 hiddenChannels
+            if (convOut.size(1) != hiddenChannels) throw new RuntimeException("PNAConv dimension mismatch!");
 
-            System.out.println("Output Sample:\n" + out.slice(1, new LongOptional(0), new LongOptional(4), 1));
+            // --- 测试多层 PNA 模型 ---
+            System.out.println("\nTesting Multi-layer PNA Model...");
+            PNA pnaModel = new PNA(inChannels, hiddenChannels, outChannels, numLayers,
+                    aggregators, scalers, avgDegree);
+
+            // 确保 PNA 继承自 GenericModule，可以处理变长参数
+            Tensor pnaOut = pnaModel.forward(x, edgeIndex);
+            System.out.println("PNA Model Output Shape: " + Arrays.toString(pnaOut.shape()));
+
+            // 验证最终输出维度
+            if (pnaOut.size(1) != outChannels) throw new RuntimeException("PNA Model dimension mismatch!");
+
+            // 检查梯度流 (模拟 backward)
+            System.out.println("\nTesting Backward Pass...");
+            Tensor loss = pnaOut.sum();
+            loss.backward();
+            System.out.println("Backward Pass Successful (No Crashes)!");
+
+            System.out.println("\nAll PNA Tests Passed!");
+
+        } catch (Exception e) {
+            System.err.println("Test Failed!");
+            e.printStackTrace();
+            // 打印堆栈信息以便排查是否又是某个 Scalar 包装问题
         }
     }
+
+
 }

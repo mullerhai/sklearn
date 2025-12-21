@@ -3,12 +3,11 @@ package torch.geometric.model;//package org.gnn.demo;
 import org.bytedeco.javacpp.PointerScope;
 import org.bytedeco.pytorch.*;
 import org.bytedeco.pytorch.global.torch;
-import org.bytedeco.pytorch.global.torch_cuda;
 import torch.geometric.nn.model.GIN;
-//import org.gnn.demo.model.torch.geometric.nn.model.GIN;
 
 import java.text.DecimalFormat;
-import static org.bytedeco.pytorch.global.torch.*;
+
+import static org.bytedeco.pytorch.global.torch.ScalarType;
 
 public class FraudDetectionGIN {
 
@@ -16,14 +15,21 @@ public class FraudDetectionGIN {
         System.out.println("=== torch.geometric.nn.model.GIN 金融反欺诈训练任务 (Graph Isomorphism Network) ===");
 
         // --- 1. 设备配置 (优先使用 CUDA) ---
-        Device device;
-        if (torch_cuda.is_available()) {
-            device = new Device("cuda");
-            System.out.println("Using CUDA GPU.");
-        } else {
-            device = new Device("cpu");
-            System.out.println("Using CPU.");
+//        Device device;
+////        if (torch.hasMPS()) then: device = new Device("mps") else  device = new Device("cpu");
+//        if (torch_cuda.is_available()) {
+//            device = new Device("cuda");
+//            System.out.println("Using CUDA GPU.");
+//        } else {
+//            device = new Device("cpu");
+//            System.out.println("Using CPU.");
+//        }
+
+        if (!torch.hasCUDA()) {
+            System.out.println("===(CUDA) not support ===");
+//            throw new RuntimeException("Need CUDA for this enterprise demo!");
         }
+        Device device = new Device("mps");// new Device("cuda");
 
         // --- 2. 超参数 ---
         long numNodes = 2000;

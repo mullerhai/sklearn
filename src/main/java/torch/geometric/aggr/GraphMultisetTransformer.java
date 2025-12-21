@@ -1,13 +1,14 @@
-package torch.geometric.attention;//package org.gnn.framework.aggr;
+package torch.geometric.aggr;//package org.gnn.framework.aggr;
 
-import org.bytedeco.pytorch.*;
+import org.bytedeco.pytorch.LinearImpl;
+import org.bytedeco.pytorch.ScalarTypeOptional;
+import org.bytedeco.pytorch.Tensor;
 import org.bytedeco.pytorch.global.torch;
-import torch.geometric.aggr.Aggregation;
 import torch.geometric.utils.AggrUtils;
 //import org.gnn.framework.utils.torch.geometric.utils.AggrUtils;
 
 /**
- * 11. torch.geometric.attention.GraphMultisetTransformer (GMT) 的核心：PMA (Pooling by Multihead Attention)
+ * 11. torch.geometric.aggr.GraphMultisetTransformer (GMT) 的核心：PMA (Pooling by Multihead Attention)
  * 使用一组 Seed Vectors (可学习) 去 Query 图节点
  */
 public class GraphMultisetTransformer extends Aggregation {

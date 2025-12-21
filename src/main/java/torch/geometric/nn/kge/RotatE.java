@@ -11,14 +11,61 @@ public class RotatE extends KGEModel {
         // 这里为了简单，我们假设 hiddenChannels 就是实数维度，切分为 Re/Im
         super(numNodes, numRels, hiddenChannels * 2);
         this.epsilon = epsilon;
-
+        // 节点 Embedding: 实部 + 虚部，所以是 hiddenChannels * 2
+        this.nodeEmb = new EmbeddingImpl(numNodes, hiddenChannels * 2);
+        // 关系 Embedding: 只需要相位 theta，所以是 hiddenChannels (不乘2)
+        this.relEmb = new EmbeddingImpl(numRels, hiddenChannels);
         // 初始化 Relation Embedding 的相位 (Phase) 在 -pi 到 pi
         // uniform_(-epsilon, epsilon)
         torch.uniform_(relEmb.weight(), -epsilon, epsilon);
+//        register_module("node_Emb", nodeEmb);
+//        register_module("rel_Emb", relEmb);
     }
 
     @Override
     public Tensor forward(Tensor head, Tensor relation, Tensor tail) {
+        // 1. 获取 Embedding
+        // h, t: [B, 2 * hiddenChannels]
+        // r: [B, hiddenChannels] (相位 theta)
+        Tensor h = nodeEmb.forward(head);
+        Tensor t = nodeEmb.forward(tail);
+        Tensor r = relEmb.forward(relation);
+
+        // 2. 拆分节点为 实部 和 虚部
+        TensorVector h_parts = torch.chunk(h, 2, 1);
+        Tensor h_re = h_parts.get(0); // [B, hiddenChannels]
+        Tensor h_im = h_parts.get(1); // [B, hiddenChannels]
+
+        TensorVector t_parts = torch.chunk(t, 2, 1);
+        Tensor t_re = t_parts.get(0);
+        Tensor t_im = t_parts.get(1);
+
+        // 3. 关系转换为复数单位圆上的点 (Euler's formula: e^{i theta} = cos theta + i sin theta)
+        // 此时 r_re 和 r_im 的形状都是 [B, hiddenChannels]，完美匹配 h_re
+        Tensor r_re = torch.cos(r);
+        Tensor r_im = torch.sin(r);
+
+        // 4. 复数乘法 (Rotate): (h_re + i h_im) * (r_re + i r_im)
+        Tensor rotate_re = h_re.mul(r_re).sub(h_im.mul(r_im));
+        Tensor rotate_im = h_re.mul(r_im).add(h_im.mul(r_re));
+
+        // 5. 计算欧氏距离: || (h * r) - t ||
+        Tensor diff_re = rotate_re.sub(t_re);
+        Tensor diff_im = rotate_im.sub(t_im);
+
+        // 计算平方和再开方
+        // [B, hiddenChannels] -> sum dim 1 -> [B]
+        Tensor dist = diff_re.pow(new Scalar(2))
+                .add(diff_im.pow(new Scalar(2)))
+                .sum(new long[]{1}, false, new ScalarTypeOptional())
+                .sqrt();
+
+        // 返回负距离作为得分
+        return dist.neg();
+    }
+
+    //    @Override
+    public Tensor forward2(Tensor head, Tensor relation, Tensor tail) {
         // 1. 获取 Embedding [B, 2*D]
         Tensor h = nodeEmb.forward(head);
         Tensor t = nodeEmb.forward(tail);

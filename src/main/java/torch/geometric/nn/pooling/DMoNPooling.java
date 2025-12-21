@@ -42,7 +42,7 @@ public class DMoNPooling extends Module {
         // Original paper regularization:
         // sqrt(K)/N * || S^T S || - 1
         Tensor sTs = s.transpose(1, 2).matmul(s);
-        Tensor collapseLoss = sTs.norm().mul( Math.sqrt(K)).div(new Scalar(N)).sub(new Scalar(1)).mean();
+        Tensor collapseLoss = sTs.norm().mul(new Scalar(Math.sqrt(K))).div(new Scalar(N)).sub(new Scalar(1)).mean();
 
         return new Tensor[]{xPool, adjPool, modularity.neg(), collapseLoss, s};
     }

@@ -13,6 +13,8 @@ import java.util.Arrays;
 //import org.gnn.framework.layers.torch.geometric.nn.GATConv;
 
 public class Demo {
+
+
     public static void main(String[] args) {
         // 1. 构造假数据
         // 3个节点，2个特征

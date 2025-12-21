@@ -3,7 +3,6 @@ package torch.geometric.demo;//package org.gnn.demo;
 import org.bytedeco.javacpp.PointerScope;
 import org.bytedeco.pytorch.*;
 import org.bytedeco.pytorch.global.torch;
-import org.bytedeco.pytorch.global.torch_cuda;
 import torch.geometric.aggr.Set2Set;
 
 import java.util.Arrays;
@@ -14,9 +13,14 @@ public class DemoSet2Set {
         System.out.println("=== Testing torch.geometric.aggr.Set2Set torch.geometric.aggr.Aggregation ===");
 
         // 1. 设置环境
-        Device device = torch_cuda.is_available() ? new Device("cuda") : new Device("cpu");
-        System.out.println("Device: " + (device.is_cuda() ? "CUDA" : "CPU"));
+//        Device device = torch_cuda.is_available() ? new Device("cuda") : new Device("cpu");
+//        System.out.println("Device: " + (device.is_cuda() ? "CUDA" : "CPU"));
 
+        if (!torch.hasCUDA()) {
+            System.out.println("===(CUDA) not support ===");
+//            throw new RuntimeException("Need CUDA for this enterprise demo!");
+        }
+        Device device = new Device("cpu");// new Device("cuda"); //mps 不支持 index_reduce
         long dimSize = 3;   // Batch Size = 3 graphs
         long inChannels = 16;
         long steps = 3;     // LSTM 迭代次数

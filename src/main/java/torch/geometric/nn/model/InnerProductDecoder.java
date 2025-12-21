@@ -1,11 +1,13 @@
 package torch.geometric.nn.model;//package org.gnn.framework.models;
 
-import org.bytedeco.pytorch.*;
 import org.bytedeco.pytorch.Module;
+import org.bytedeco.pytorch.ScalarTypeOptional;
+import org.bytedeco.pytorch.Tensor;
 import org.bytedeco.pytorch.global.torch;
 
 // Decoder
 class InnerProductDecoder extends Module {
+
     public Tensor forward(Tensor z, Tensor edgeIndex, boolean sigmoid) {
         // value = (z[u] * z[v]).sum()
         Tensor row = edgeIndex.select(0, 0);

@@ -7,6 +7,159 @@ import org.bytedeco.pytorch.global.torch;
 public class Scatter {
 
     /**
+     * 实现 scatter_add (一比一还原 pytorch-scatter 逻辑)
+     *
+     * @param src     输入特征数据 [E, C]
+     * @param index   索引张量 [E]
+     * @param dim     聚合维度 (通常为 0)
+     * @param dimSize 输出的第一维大小 (节点总数 N)
+     * @return 聚合后的张量 [N, C]
+     */
+    public static Tensor scatter_add(Tensor src, Tensor index, long dim, long dimSize) {
+        // 1. 构建输出形状 [N, C]
+        long[] srcShape = src.shape();
+        long[] outShape = new long[srcShape.length];
+        System.arraycopy(srcShape, 0, outShape, 0, srcShape.length);
+        outShape[(int) dim] = dimSize;
+
+        // 2. 初始化全 0 输出张量
+        Tensor out = torch.zeros(outShape, src.options());
+
+        // 3. 准备 Index 广播
+        // index 原本可能是 [E]，需要变为 [E, 1] 然后 expand 成 [E, C]
+        // 这样才能与 src [E, C] 的每个元素对应
+        Tensor expandedIndex = index;
+        if (index.dim() < src.dim()) {
+            for (int i = 0; i < src.dim() - index.dim(); i++) {
+                expandedIndex = expandedIndex.unsqueeze(-1);
+            }
+        }
+        expandedIndex = expandedIndex.expand_as(src);
+
+        // 4. 调用 LibTorch 原生 scatter_add
+        // 签名通常为: out.scatter_add(dim, index, src)
+        // 注意：JavaCPP 封装的方法通常会直接修改 out 并返回
+        return out.scatter_add(dim, expandedIndex, src);
+    }
+
+    // 1. 实现 scatter_mean
+    public static Tensor scatter_mean(Tensor src, Tensor index, long dim, long dimSize) {
+        // 创建与输出形状一致的 sum 张量
+        long[] outShape = src.shape();
+        outShape[(int) dim] = dimSize;
+        Tensor out = torch.zeros(outShape, src.options());
+
+        // 计算累加和
+        out = out.scatter_add(dim, index.unsqueeze(-1).expand_as(src), src);
+
+        // 计算每个 index 出现的次数 (Count)
+        Tensor count = torch.zeros(outShape, src.options());
+        Tensor ones = torch.ones_like(src);
+        count = count.scatter_add(dim, index.unsqueeze(-1).expand_as(src), ones);
+
+        // 防止除以 0
+        return out.divide(count.clamp_min(new Scalar(1.0)));
+    }
+
+//    // 2. 实现 scatter_max
+//    public static Tensor scatter_max2(Tensor src, Tensor index, long dim, long dimSize) {
+//        // 初始化为极小值
+//        long[] outShape = src.shape();
+//        outShape[(int)dim] = dimSize;
+//        Tensor out = torch.full(outShape, new Scalar(-1e38), src.options());
+//
+//        // 注意：LibTorch 原生的 scatter_ 并不直接支持 scatter_max 逻辑（那是 torch-scatter 的功能）
+//        // 方案：使用 torch.amax 和 mask 模拟（性能略低）或使用特定的 C++ 算子
+//        // 这里提供一个通用的模拟方法：
+//        for (int i = 0; i < dimSize; i++) {
+//            Tensor mask = index.eq(new Scalar(i));
+//            if (mask.any().item().toBool()) {
+//                Tensor maskedSrc = src.masked_select(mask.unsqueeze(-1).expand_as(src)).view(-1, src.size(-1));
+//                out.select(dim, i).copy_(maskedSrc.amax(0));
+//            }
+//        }
+//        return out;
+//    }
+
+    /**
+     * 实现 scatter_max (兼容 JavaCPP amin/amax 签名)
+     */
+    public static Tensor scatter_max(Tensor src, Tensor index, long dim, long dimSize) {
+        // 获取输出形状
+        long[] srcShape = src.shape();
+        long[] outShape = new long[srcShape.length];
+        System.arraycopy(srcShape, 0, outShape, 0, srcShape.length);
+        outShape[(int) dim] = dimSize;
+
+        // 初始化为极小值
+        Tensor out = torch.full(outShape, new Scalar(-1e38), src.options());
+
+        for (int i = 0; i < dimSize; i++) {
+            // 使用 Scalar 匹配 eq 签名
+            Tensor mask = index.eq(new Scalar(i));
+
+            // JavaCPP 中 any().item() 后通常使用 toBool()
+            if (mask.any().item().toBool()) {
+                // 1. 提取该 index 对应的节点特征
+                // mask 需扩展到特征维度 [N, C]
+                Tensor maskExpanded = mask.unsqueeze(-1).expand_as(src);
+                Tensor maskedSrc = src.masked_select(maskExpanded).view(-1, src.size(-1));
+
+                // 2. 调用 amax，传入 long[] 类型的 dim 参数
+                // 根据你提供的签名：amax(long[] dim, boolean keepdim)
+                Tensor maxVal = maskedSrc.amax(new long[]{0}, false);
+
+                // 3. 拷贝回结果张量
+                out.select((int) dim, i).copy_(maxVal);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 实现 scatter_min (兼容 JavaCPP amin/amax 签名)
+     */
+    public static Tensor scatter_min(Tensor src, Tensor index, long dim, long dimSize) {
+        long[] srcShape = src.shape();
+        long[] outShape = new long[srcShape.length];
+        System.arraycopy(srcShape, 0, outShape, 0, srcShape.length);
+        outShape[(int) dim] = dimSize;
+
+        // 初始化为极大值
+        Tensor out = torch.full(outShape, new Scalar(1e38), src.options());
+
+        for (int i = 0; i < dimSize; i++) {
+            Tensor mask = index.eq(new Scalar(i));
+
+            if (mask.any().item().toBool()) {
+                Tensor maskExpanded = mask.unsqueeze(-1).expand_as(src);
+                Tensor maskedSrc = src.masked_select(maskExpanded).view(-1, src.size(-1));
+
+                // 调用 amin，传入 long[] 类型的 dim 参数
+                Tensor minVal = maskedSrc.amin(new long[]{0}, false);
+
+                out.select((int) dim, i).copy_(minVal);
+            }
+        }
+        return out;
+    }
+
+    // 3. 实现 scatter_min
+//    public static Tensor scatter_min2(Tensor src, Tensor index, long dim, long dimSize) {
+//        long[] outShape = src.shape();
+//        outShape[(int)dim] = dimSize;
+//        Tensor out = torch.full(outShape, new Scalar(1e38), src.options());
+//
+//        for (int i = 0; i < dimSize; i++) {
+//            Tensor mask = index.eq(new Scalar(i));
+//            if (mask.any().item().toBool()) {
+//                Tensor maskedSrc = src.masked_select(mask.unsqueeze(-1).expand_as(src)).view(-1, src.size(-1));
+//                out.select(dim, i).copy_(maskedSrc.amin(0));
+//            }
+//        }
+//        return out;
+//    }
+    /**
      * 增强版 torch.geometric.utils.Scatter: 支持 sum, mean, max
      * @param src 输入数据 (消息) [E, F1, F2, ...]
      * @param index 目标索引 [E]

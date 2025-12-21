@@ -3,22 +3,25 @@ package torch.geometric.model;//package org.gnn.demo;
 import org.bytedeco.javacpp.PointerScope;
 import org.bytedeco.pytorch.*;
 import org.bytedeco.pytorch.global.torch;
-import org.bytedeco.pytorch.global.torch_cuda;
-//import org.gnn.demo.model.torch.geometric.model.RecSysModels;
 
 import java.text.DecimalFormat;
 
-import static org.bytedeco.pytorch.global.torch.*;
+import static org.bytedeco.pytorch.global.torch.ScalarType;
 
 public class RecSysTraining {
 
     public static void main(String[] args) {
         // --- 0. CUDA 环境检查 ---
-        if (!torch_cuda.is_available()) {
-            throw new RuntimeException("Need CUDA for this enterprise demo!");
+//        if (!torch_cuda.is_available()) {
+//            System.out.println("=== 推荐系统训练启动 (CUDA) not support ===");
+////            throw new RuntimeException("Need CUDA for this enterprise demo!");
+//        }
+        if (!torch.hasCUDA()) {
+            System.out.println("=== 推荐系统训练启动 (CUDA) not support ===");
+//            throw new RuntimeException("Need CUDA for this enterprise demo!");
         }
-        Device device = new Device("cuda");
-        System.out.println("=== 推荐系统训练启动 (CUDA) ===");
+        Device device = new Device("cpu");// new Device("mps") ;// new Device("cuda");
+        System.out.println("=== 推荐系统训练启动 (CUDA) ===  mac is have mps gpu" + torch.hasMPS());
 
         try {
             // 任务 1: 电商召回
@@ -27,7 +30,7 @@ public class RecSysTraining {
             System.out.println("\n--------------------------------------\n");
 
             // 任务 2: 社交排序
-//            trainSocialRanking(device);
+            trainSocialRanking(device);
 
         } catch (Exception e) {
             e.printStackTrace();

@@ -1,14 +1,14 @@
 package torch.geometric.demo;
 
 import org.bytedeco.javacpp.PointerScope;
-import org.bytedeco.pytorch.*;
+import org.bytedeco.pytorch.Device;
+import org.bytedeco.pytorch.Tensor;
 import org.bytedeco.pytorch.global.torch;
-import org.bytedeco.pytorch.global.torch_cuda;
 import torch.geometric.nn.model.KNNIndex;
 import torch.geometric.nn.model.L2KNNIndex;
 import torch.geometric.nn.pooling.GlobalPooling;
+import torch.geometric.nn.pooling.SAGPooling;
 import torch.geometric.nn.pooling.TopKPooling;
-//import org.gnn.framework.pool.*;
 
 import java.util.Arrays;
 
@@ -17,8 +17,12 @@ public class DemoPooling {
     public static void main(String[] args) {
         System.out.println("=== Testing Pooling Layers ===");
 
-        Device device = torch_cuda.is_available() ? new Device("cuda") : new Device("cpu");
-
+//        Device device = torch_cuda.is_available() ? new Device("cuda") : new Device("cpu");
+        if (!torch.hasCUDA()) {
+            System.out.println("===(CUDA) not support ===");
+//            throw new RuntimeException("Need CUDA for this enterprise demo!");
+        }
+        Device device = new Device("mps");// new Device("cuda");
         try (PointerScope scope = new PointerScope()) {
             // Data Setup
             long N = 10;
@@ -63,6 +67,31 @@ public class DemoPooling {
             System.out.println("Pooled Batch: " + batchNew);
             System.out.println("New EdgeIndex:\n" + edgeNew);
             // 验证边是否重连：如果节点 0 和 1 都被保留，且原来有边，则新 EdgeIndex 应包含 (newId0, newId1)
+
+            testSAGPooling();
         }
+    }
+
+
+    public static void testSAGPooling() {
+        System.out.println("=== Testing SAGPooling ===");
+        long N = 10;
+        long C = 16;
+
+        Tensor x = torch.randn(N, C);
+        Tensor edgeIndex = torch.tensor(new long[]{
+                0, 1, 2, 3, 4, 5, 6, 7, 8,
+                1, 2, 3, 4, 5, 6, 7, 8, 9
+        }).reshape(2, 9);
+
+        // 初始化池化层，保留 50% 节点
+        SAGPooling sag = new SAGPooling(C, 0.5);
+
+        // 前向传播
+        Tensor[] result = sag.forward(x, edgeIndex, null);
+
+        System.out.println("Pooled X shape: " + java.util.Arrays.toString(result[0].shape())); // 应该是 [5, 16]
+        System.out.println("New EdgeIndex shape: " + java.util.Arrays.toString(result[1].shape()));
+        System.out.println("Survival Indices: " + result[3]);
     }
 }

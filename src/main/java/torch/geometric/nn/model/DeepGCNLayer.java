@@ -1,10 +1,10 @@
 package torch.geometric.nn.model;
 
-import org.bytedeco.pytorch.*;
-import org.bytedeco.pytorch.global.torch;
 import org.bytedeco.pytorch.Module;
+import org.bytedeco.pytorch.Tensor;
 import org.bytedeco.pytorch.global.torch;
-import torch.geometric.Parameter;
+import torch.geometric.nn.norm.BatchNorm;
+
 public class DeepGCNLayer extends Module {
     private Module conv;
     private Module norm;

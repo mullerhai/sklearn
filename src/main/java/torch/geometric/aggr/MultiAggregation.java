@@ -4,6 +4,7 @@ import org.bytedeco.pytorch.Tensor;
 import org.bytedeco.pytorch.TensorVector;
 import org.bytedeco.pytorch.global.torch;
 
+import java.util.ArrayList;
 import java.util.List;
 
 
@@ -28,13 +29,22 @@ public class MultiAggregation extends Aggregation {
 
     @Override
     public Tensor forward(Tensor x, Tensor index, long dimSize) {
-        TensorVector outputs = new TensorVector();
+        List<Tensor> results = new ArrayList<>();
+//        var refs =  new TensorArrayRef();
+//        TensorVector outputs = new TensorVector();
         for (Aggregation aggr : aggrs) {
-            outputs.put(aggr.forward(x, index, dimSize));
+            var res = aggr.forward(x, index, dimSize);
+//            refs.
+            results.add(res);
+//            outputs.put(res);
         }
+//        System.out.println("MultiAggregation Structure initialized.");
         // 在特征维度 (dim=1) 拼接
-        return torch.cat(outputs, 1);
+        var cats = torch.cat(new TensorVector(results.toArray(new Tensor[0])), 1);
+//        System.out.println("MultiAggregation Structure  get cat.");
+        return cats;
     }
 }
+
 
 

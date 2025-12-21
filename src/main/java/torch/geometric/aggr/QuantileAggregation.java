@@ -1,6 +1,7 @@
 package torch.geometric.aggr;//package org.gnn.framework.aggr;
 
-import org.bytedeco.pytorch.*;
+import org.bytedeco.pytorch.LongOptional;
+import org.bytedeco.pytorch.Tensor;
 import org.bytedeco.pytorch.global.torch;
 import torch.geometric.utils.AggrUtils;
 //import org.gnn.framework.utils.torch.geometric.utils.AggrUtils;
@@ -25,8 +26,8 @@ public class QuantileAggregation extends Aggregation {
 
         // 2. 计算 Quantile (dim=1 是邻居维度)
         // nanquantile 会自动忽略 NaN 值
-        // 输出: [N, F]
-        Tensor out = torch.nanquantile(denseX, q, new LongOptional(1), false,"");
+        // 输出: [N, F] linear, lower, higher, midpoint or nearest,
+        Tensor out = torch.nanquantile(denseX, q, new LongOptional(1), false, "nearest");
 
         // 处理全 NaN 的行 (即没有邻居的节点)，nanquantile 可能返回 NaN
         // 通常将其置为 0

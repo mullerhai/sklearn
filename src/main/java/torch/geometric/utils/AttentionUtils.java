@@ -25,12 +25,12 @@ public class AttentionUtils {
             for (int i = 0; i < numBlocks; i++) {
                 Tensor mat = torch.randn(new long[]{dim, dim});
                 // QR 分解获取正交矩阵 Q
-                TensorVector qr = torch.linalg_qr(mat);
-                blocks.put(qr.get(0)); // Q
+                var qr = torch.linalg_qr(mat);
+                blocks.put(qr.get0()); // Q
             }
             Tensor full = torch.cat(blocks, 0);
             // 截取所需行数
-            return full.slice(0, 0, numFeatures).t(); // [Dim, M]
+            return full.slice(0, new LongOptional(0), new LongOptional(numFeatures), 1l).t(); // [Dim, M]
         } else {
             return torch.randn(new long[]{dim, numFeatures}).t(); // [Dim, M]
         }
@@ -46,7 +46,7 @@ public class AttentionUtils {
 
         // 1. 计算数据模长的平方 / 2
         // sum(dim=-1, keepdim=true)
-        Tensor dataSq = data.pow(2).sum(new long[]{-1}, true).div(new Scalar(2.0));
+        Tensor dataSq = data.pow(new Scalar(2.0)).sum(new long[]{-1}, true, new ScalarTypeOptional()).div(new Scalar(2.0));
 
         // 2. 投影 data @ projection -> [N, M]
         // 缩放系数: 1 / sqrt(sqrt(M)) -> M^(-0.25)

@@ -1,10 +1,8 @@
 package torch.geometric.nn.kge;
 
 import org.bytedeco.pytorch.*;
-import org.bytedeco.pytorch.global.torch;
 import org.bytedeco.pytorch.Module;
 import org.bytedeco.pytorch.global.torch;
-import torch.geometric.Parameter;
 /**
  * KGEModel Base Class
  * 所有知识图谱嵌入模型的基类。
@@ -33,6 +31,13 @@ public abstract class KGEModel extends Module {
         register_module("relEmb", relEmb);
     }
 
+    public EmbeddingImpl node_embeddings() {
+        return nodeEmb;
+    }
+
+    public EmbeddingImpl relation_embeddings() {
+        return relEmb;
+    }
     /**
      * 计算三元组得分 (Score Function)
      * @param head [Batch] 头实体索引

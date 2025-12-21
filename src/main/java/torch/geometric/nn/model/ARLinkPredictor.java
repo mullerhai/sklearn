@@ -1,10 +1,8 @@
 package torch.geometric.nn.model;
 
 import org.bytedeco.pytorch.*;
-import org.bytedeco.pytorch.global.torch;
 import org.bytedeco.pytorch.Module;
 import org.bytedeco.pytorch.global.torch;
-import torch.geometric.Parameter;
 public class ARLinkPredictor extends Module {
     private EmbeddingImpl nodeEmb;
     private double margin;
@@ -37,7 +35,7 @@ public class ARLinkPredictor extends Module {
         Tensor uNeg = z.index_select(0, negEdgeIndex.select(0, 0));
         Tensor vNeg = z.index_select(0, negEdgeIndex.select(0, 1));
         Tensor distNeg = uNeg.sub(vNeg).pow(new Scalar(2)).sum(new long[]{1}, false,new ScalarTypeOptional());
-        Tensor repelLoss = torch.relu(new Scalar(margin).sub(distNeg)).mean();
+        Tensor repelLoss = torch.relu(torch.tensor(new Scalar(margin)).sub(distNeg)).mean();
 
         return attractLoss.add(repelLoss);
     }

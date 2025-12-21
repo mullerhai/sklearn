@@ -1,8 +1,8 @@
 package torch.geometric.nn;//package org.gnn.framework.layers;
 
+import org.bytedeco.pytorch.LinearImpl;
 import org.bytedeco.pytorch.Tensor;
 import org.bytedeco.pytorch.global.torch;
-import org.bytedeco.pytorch.LinearImpl;
 //import org.gnn.framework.nn.torch.geometric.nn.MessagePassing;
 
 /**
@@ -14,6 +14,9 @@ public class GCNConv extends MessagePassing {
     private long inChannels;
     private long outChannels;
 
+    public GCNConv(org.bytedeco.javacpp.Pointer p) {
+        super(p);
+    }
     public GCNConv(long inChannels, long outChannels) {
         super("add"); // GCN 使用加法聚合
         this.inChannels = inChannels;

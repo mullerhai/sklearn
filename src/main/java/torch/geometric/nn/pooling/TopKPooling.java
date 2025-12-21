@@ -1,7 +1,6 @@
 package torch.geometric.nn.pooling;
 
 import org.bytedeco.pytorch.*;
-import org.bytedeco.pytorch.global.torch;
 import org.bytedeco.pytorch.Module;
 import org.bytedeco.pytorch.global.torch;
 import torch.geometric.Parameter;
@@ -20,14 +19,74 @@ public class TopKPooling extends Module {
     public TopKPooling(long inChannels, double ratio) {
         this.inChannels = inChannels;
         this.ratio = ratio;
-        this.weight =torch.randn(new long[]{inChannels, 1}); // new Parameter(
+        this.weight = new Parameter(torch.randn(new long[]{inChannels, 1})); // new Parameter(
         register_parameter("weight", weight);
+    }
+
+    public Tensor[] forward(Tensor x, Tensor edgeIndex, Tensor batch) {
+        if (batch == null) {
+            batch = torch.zeros(new long[]{x.size(0)},
+                    x.options().dtype(new ScalarTypeOptional(torch.ScalarType.Long)));
+        }
+
+        // 1. 计算 Score (p 是投影向量)
+        Tensor norm = weight.norm(new Scalar(2)).clamp_min(new Scalar(1e-6));
+        Tensor p = weight.divide(norm);
+        Tensor score = x.matmul(p).squeeze(1); // [N]
+
+        // 2. 选择 TopK 节点
+        long numNodes = x.size(0);
+        long k = Math.max(1, (long) (numNodes * ratio));
+
+        // 获取 TopK 索引
+        var topkRet = torch.topk(score, k);
+        Tensor featScores = topkRet.get0().contiguous();
+        Tensor perm = topkRet.get1().contiguous(); // 保留的节点索引 [k]
+
+        // 3. 特征门控与提取
+        Tensor gate = torch.tanh(featScores).unsqueeze(1);
+        Tensor xNew = x.index_select(0, perm).multiply(gate);
+        Tensor batchNew = batch.index_select(0, perm);
+
+        // --- 4. 修复崩溃点：重构映射表 map ---
+        // 不要使用 map.index_put_(perm, range)
+        Tensor map = torch.full(new long[]{numNodes}, new Scalar(-1),
+                edgeIndex.options().dtype(new ScalarTypeOptional(torch.ScalarType.Long)));
+
+        // 创建 0..k-1 的新索引
+        Tensor newIdxRange = torch.arange(new Scalar(0), new Scalar(k),
+                edgeIndex.options().dtype(new ScalarTypeOptional(torch.ScalarType.Long)));
+
+        // 使用 scatter_ 替代 index_put_，这是最安全的指针操作方式
+        // map[perm] = newIdxRange
+        map.scatter_(0, perm, newIdxRange);
+
+        // 5. 过滤边 (Filter & Relabel)
+        Tensor row = edgeIndex.select(0, 0);
+        Tensor col = edgeIndex.select(0, 1);
+
+        // 映射旧节点到新索引
+        Tensor newRow = map.index_select(0, row);
+        Tensor newCol = map.index_select(0, col);
+
+        // 掩码：两端都在新集合中 (newRow >= 0 AND newCol >= 0)
+        // 使用 Scalar(0) 显式包装
+        Tensor mask = newRow.ge(new Scalar(0)).logical_and(newCol.ge(new Scalar(0)));
+
+        // 提取有效边 (直接使用 mask 进行索引，更安全)
+        Tensor finalRow = newRow.masked_select(mask);
+        Tensor finalCol = newCol.masked_select(mask);
+
+        // 拼接成新的 edge_index [2, E_new]
+        Tensor edgeIndexNew = torch.stack(new TensorVector(finalRow, finalCol), 0);
+
+        return new Tensor[]{xNew, edgeIndexNew, batchNew, perm, score};
     }
 
     /**
      * @return Tensor[] {x, edge_index, batch, perm, score}
      */
-    public Tensor[] forward(Tensor x, Tensor edgeIndex, Tensor batch) {
+    public Tensor[] forward2(Tensor x, Tensor edgeIndex, Tensor batch) {
         if (batch == null) {
             batch = torch.zeros(new long[]{x.size(0)}, x.options().dtype(new ScalarTypeOptional(torch.ScalarType.Long)));
         }

@@ -1,15 +1,16 @@
 package torch.geometric.demo;//package org.gnn.demo;
 
 import org.bytedeco.javacpp.PointerScope;
-import org.bytedeco.pytorch.*;
+import org.bytedeco.pytorch.Tensor;
 import org.bytedeco.pytorch.global.torch;
 import torch.geometric.aggr.GRUAggregation;
 import torch.geometric.aggr.PatchTransformerAggregation;
-//import org.gnn.framework.aggr.*;
 
 import java.util.Arrays;
 
 public class DemoGruAndTransformer {
+
+
     public static void main(String[] args) {
         System.out.println("=== Testing GRU & PatchTransformer Aggregations ===");
 

@@ -42,7 +42,7 @@ public class GRUAggregation extends Aggregation {
         // 2. GRU Forward
         // GRU 返回 Tuple (output, h_n)
         // output: [N, MaxDeg, Out]
-        var ret = gru.forward(denseX);
+        T_TensorTensor_T ret = gru.forward(denseX);
         Tensor output = ret.get0();
 
         // 3. 提取有效输出 (Gather Last Valid Timestep)

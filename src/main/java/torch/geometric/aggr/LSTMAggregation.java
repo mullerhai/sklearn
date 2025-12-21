@@ -46,7 +46,7 @@ public class LSTMAggregation extends Aggregation {
         // 输出 Tuple: (output, (h_n, c_n))
         // output: [N, MaxDeg, Out]
         // h_n: [1, N, Out]
-        var ret = lstm.forward(denseX);
+        T_TensorT_TensorTensor_T_T ret = lstm.forward(denseX);
         Tensor output = ret.get0();
 
         // 3. 提取有效输出

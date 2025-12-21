@@ -5,11 +5,12 @@ import org.bytedeco.pytorch.*;
 import org.bytedeco.pytorch.global.torch;
 import torch.geometric.nn.norm.GraphNorm;
 import torch.geometric.nn.norm.HeteroLayerNorm;
-//import org.gnn.framework.norm.*;
 
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+
+import static org.bytedeco.pytorch.global.torch.randn;
 
 public class DemoNormalization {
 
@@ -22,6 +23,67 @@ public class DemoNormalization {
         }
     }
 
+    public static void testHeteroNorm() {
+        System.out.println("=== Starting HeteroLayerNorm Test ===");
+
+        // 1. 定义超参数
+        long channels = 128; // 确保输入维度与初始化维度严格一致
+        String[] nodeTypes = {"paper", "author"};
+
+        // 2. 初始化设备选项 (建议显式声明)
+        TensorOptions options = new TensorOptions()
+                .dtype(new ScalarTypeOptional(org.bytedeco.pytorch.global.torch.ScalarType.Float))
+                .device(new DeviceOptional(new Device("cpu")));
+
+        // 3. 创建 HeteroLayerNorm 实例
+        // 假设我们的 LayerNorm 构造函数签名是: (long inChannels, double eps, boolean affine, String mode)
+        HeteroLayerNorm heteroLN = new HeteroLayerNorm(channels, nodeTypes, 1e-5, true, "node");
+
+        // 4. 构造异构输入数据 (xDict)
+        Map<String, Tensor> xDict = new HashMap<>();
+
+        // paper 节点: 5个节点, 128维特征
+        Tensor paperX = randn(new long[]{5, channels}, options);
+        // author 节点: 3个节点, 128维特征
+        Tensor authorX = randn(new long[]{3, channels}, options);
+
+        xDict.put("paper", paperX);
+        xDict.put("author", authorX);
+
+        // 5. 构造 Batch 数据 (用于测试 mode="graph", 如果是 node 模式可传空)
+        // 注意：Batch 必须是 Long 类型，防止底层 index_select 崩溃
+        Map<String, Tensor> batchDict = new HashMap<>();
+        TensorOptions longOptions = new TensorOptions()
+                .dtype(new ScalarTypeOptional(org.bytedeco.pytorch.global.torch.ScalarType.Long));
+
+        batchDict.put("paper", torch.zeros(new long[]{5}, longOptions));
+        batchDict.put("author", torch.zeros(new long[]{3}, longOptions));
+
+        try {
+            // 6. 执行前向传播
+            System.out.println("Running forward pass...");
+            Map<String, Tensor> outDict = heteroLN.forward(xDict, batchDict);
+
+            // 7. 验证结果形状
+            for (String type : nodeTypes) {
+                Tensor out = outDict.get(type);
+                long[] shape = out.shape();
+                System.out.println("Node Type: [" + type + "] Output Shape: " +
+                        java.util.Arrays.toString(shape));
+
+                // 验证均值是否接近 0 (标准化特性)
+                // 对特征维度求均值，期望均值接近 0
+                double meanVal = out.mean().item().toDouble();
+                System.out.println("Node Type: [" + type + "] Global Mean: " + meanVal);
+            }
+
+            System.out.println("Test Passed Successfully!");
+
+        } catch (Exception e) {
+            System.err.println("Test Failed during forward pass!");
+            e.printStackTrace();
+        }
+    }
     private static void testGraphNorm() {
         System.out.println("\n[Test 1] GraphNorm");
 
@@ -56,7 +118,7 @@ public class DemoNormalization {
         System.out.println("Graph 1 Normalized (Expect close to -1 and 1):\n" + g1Out);
     }
 
-    private static void testHeteroNorm() {
+    private static void testHeteroNorm1() {
         System.out.println("\n[Test 2] torch.geometric.nn.norm.HeteroLayerNorm");
 
         // 配置异构图结构
@@ -66,14 +128,23 @@ public class DemoNormalization {
 
         // 构造数据
         Map<String, Tensor> xDict = new HashMap<>();
-        xDict.put("user", torch.randn(new long[]{3, 4})); // 3 users, 4 feat
-        xDict.put("item", torch.randn(new long[]{5, 2})); // 5 items, 2 feat
+        xDict.put("user", randn(3, 4)); // 3 users, 4 feat
+        xDict.put("item", randn(5, 2)); // 5 items, 2 feat
+        String[] types = {"user", "item"};
+//        String[] types = {"paper", "author"};
+        HeteroLayerNorm heteroLN = new HeteroLayerNorm(2, types);
 
+// 3. 模拟异构数据
+//        Map<String, Tensor> xDict = new HashMap<>();
+//        xDict.put("paper", randn(new long[]{5, 128}));
+//        xDict.put("author", randn(new long[]{2, 128}));
+
+// 4. 前向传播
+        Map<String, Tensor> outDict = heteroLN.forward(xDict, null);
         // 初始化层
-        HeteroLayerNorm heteroLN = new HeteroLayerNorm(channels);
-
+//        HeteroLayerNorm heteroLN = new HeteroLayerNorm(channels, types, 1e-5, true, "batch");
         // Forward
-        Map<String, Tensor> outDict = heteroLN.forward(xDict);
+//        Map<String, Tensor> outDict = heteroLN.forward(xDict);
 
         for (String key : outDict.keySet()) {
             Tensor t = outDict.get(key);

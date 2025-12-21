@@ -1,7 +1,8 @@
 package torch.geometric.nn;//package org.gnn.framework.nn;
 
-import org.bytedeco.pytorch.Tensor;
+import org.bytedeco.javacpp.Pointer;
 import org.bytedeco.pytorch.Module;
+import org.bytedeco.pytorch.Tensor;
 import org.bytedeco.pytorch.global.torch;
 import torch.geometric.utils.Scatter;
 //import org.gnn.framework.utils.torch.geometric.utils.Scatter;
@@ -20,6 +21,9 @@ public abstract class MessagePassing extends Module {
         this.flow = "source_to_target";
     }
 
+    public MessagePassing(Pointer p) {
+        super(p);
+    }
     /**
      * 核心传播方法
      * @param edgeIndex [2, E]

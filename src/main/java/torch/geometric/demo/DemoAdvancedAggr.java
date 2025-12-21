@@ -1,16 +1,16 @@
 package torch.geometric.demo;//package org.gnn.demo;
 
 import org.bytedeco.javacpp.PointerScope;
-import org.bytedeco.pytorch.*;
+import org.bytedeco.pytorch.Tensor;
 import org.bytedeco.pytorch.global.torch;
 import torch.geometric.aggr.LSTMAggregation;
 import torch.geometric.aggr.MedianAggregation;
 import torch.geometric.aggr.QuantileAggregation;
-//import org.gnn.framework.aggr.*;
 
 import java.util.Arrays;
 
 public class DemoAdvancedAggr {
+
     public static void main(String[] args) {
         System.out.println("=== Testing Advanced Aggregations (Median, Quantile, LSTM) ===");
 

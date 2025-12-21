@@ -98,9 +98,9 @@ public class AggrUtils {
 
         // 2. 排序 Index 以确保分组连续
         // 这一步对于生成 inner_index 至关重要
-        Tensor sortRet = torch.sort(index);
-        Tensor perm = sortRet.indices();
-        Tensor sortedIndex = sortRet.values();
+        var sortRet = torch.sort(index);
+        Tensor perm = sortRet.get1(); //indices
+        Tensor sortedIndex = sortRet.get0(); //values
         Tensor sortedX = x.index_select(0, perm);
 
         // 3. 生成 Inner Index (组内索引 0, 1, 2...)
@@ -111,7 +111,7 @@ public class AggrUtils {
         // 3.1 找到每组的起始位置
         // Cumulative sum of lengths gives end positions. Shift to get start.
         Tensor endPos = torch.cumsum(lengths, 0);
-        Tensor startPos = torch.cat(new TensorVector(torch.zeros(new long[]{1}, lengths.options()), endPos.slice(0, 0, dimSize - 1)), 0);
+        Tensor startPos = torch.cat(new TensorVector(torch.zeros(new long[]{1}, lengths.options()), endPos.slice(0, new LongOptional(0), new LongOptional(dimSize - 1), 1l)), 0);
 
         // 3.2 扩展 Start Position 到每条边
         Tensor edgeStartPos = startPos.index_select(0, sortedIndex);

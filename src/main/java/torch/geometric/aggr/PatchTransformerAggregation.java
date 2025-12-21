@@ -3,6 +3,9 @@ package torch.geometric.aggr;//package org.gnn.framework.aggr;
 import org.bytedeco.pytorch.*;
 import org.bytedeco.pytorch.global.torch;
 import torch.geometric.utils.AggrUtils;
+
+import static org.bytedeco.pytorch.global.torch.nan_to_num;
+import static org.bytedeco.pytorch.global.torch.zeros;
 //import org.gnn.framework.utils.torch.geometric.utils.AggrUtils;
 
 /**
@@ -14,24 +17,112 @@ public class PatchTransformerAggregation extends Aggregation {
     private LinearImpl linOut; // 可选：输出投影
 
     public PatchTransformerAggregation(long channels, long numHeads, long numLayers) {
-
-        // 1. 定义 Encoder Layer
+        super();
+        // 1. 配置 Layer
         TransformerEncoderLayerOptions layerOpts = new TransformerEncoderLayerOptions(channels, numHeads);
-        layerOpts.dim_feedforward().put(channels * 2);
-//        layerOpts.batch_first().put(true); // 关键: 输入为 [Batch, Seq, Feat]
+        layerOpts.dim_feedforward().put(channels * 4);
+        // 强制不依赖 batch_first，我们手动 transpose
 
         TransformerEncoderLayerImpl encoderLayer = new TransformerEncoderLayerImpl(layerOpts);
 
-        // 2. 定义 Encoder (堆叠多层)
-        TransformerEncoderOptions encoderOpts = new TransformerEncoderOptions(layerOpts,numLayers);
-        encoderOpts.num_layers().put(numLayers);
-        this.transformerEncoder = new TransformerEncoderImpl(encoderOpts); //encoderLayer
+        // 2. 配置 Encoder
+        TransformerEncoderOptions encoderOpts = new TransformerEncoderOptions(layerOpts, numLayers);
+        this.transformerEncoder = new TransformerEncoderImpl(encoderOpts);
 
         register_module("transformerEncoder", transformerEncoder);
     }
 
     @Override
     public Tensor forward(Tensor x, Tensor index, long dimSize) {
+        // 1. 稀疏转稠密
+        Tensor[] denseData = AggrUtils.to_dense_batch(x, index, dimSize, 0.0f);
+        Tensor denseX = denseData[0]; // [N, MaxDeg, F]
+        Tensor maskBool = denseData[1]; // [N, MaxDeg]
+
+        long maxDeg = denseX.size(1);
+        if (maxDeg == 0) {
+            return zeros(new long[]{dimSize, x.size(1)}, x.options());
+        }
+
+        // 2. 构造 Padding Mask
+        Tensor paddingMask = maskBool.logical_not();
+
+        // 3. 维度转置 [B, S, F] -> [S, B, F]
+        Tensor src = denseX.transpose(0, 1).contiguous();
+
+        // 4. Transformer Forward
+        // 对于全 Padding 的行，这里极易产生 NaN
+        Tensor transformed = transformerEncoder.forward(src, null, paddingMask);
+
+        // 5. 维度转回 [B, S, F]
+        transformed = transformed.transpose(0, 1).contiguous();
+
+        // 6. --- 核心修复：处理 NaN ---
+        // 将产生的 NaN 替换为 0，这样后续 mul(0) 才能得到 0
+        transformed = nan_to_num(transformed, new DoubleOptional(0.0), new DoubleOptional(0.0), new DoubleOptional(0.0));
+
+        // 7. Masking & Aggregation (Sum)
+        Tensor validMask = maskBool.unsqueeze(2).expand_as(transformed).to(x.dtype());
+
+        // 执行掩码过滤并求和
+        Tensor sum = transformed.multiply(validMask).sum(new long[]{1}, false, new ScalarTypeOptional());
+
+        return sum;
+    }
+
+    //    @Override 
+    public Tensor forward3(Tensor x, Tensor index, long dimSize) {
+        // 1. 稀疏转稠密
+        Tensor[] denseData = AggrUtils.to_dense_batch(x, index, dimSize, 0.0f);
+        Tensor denseX = denseData[0]; // [N, MaxDeg, F]
+        Tensor maskBool = denseData[1]; // [N, MaxDeg]
+
+        long maxDeg = denseX.size(1);
+        if (maxDeg == 0) {
+            return zeros(new long[]{dimSize, x.size(1)}, x.options());
+        }
+
+        // 2. 构造 Padding Mask
+        Tensor paddingMask = maskBool.logical_not(); // [N, MaxDeg]
+
+        // 3. 维度转置 (核心修复)
+        // 从 [Batch, Seq, Feat] 转为 [Seq, Batch, Feat]
+        Tensor src = denseX.transpose(0, 1).contiguous();
+
+        // 4. Transformer Forward
+        // 注意：src_key_padding_mask 始终期望 [Batch, Seq]
+        Tensor transformed = transformerEncoder.forward(src, null, paddingMask);
+
+        // 5. 维度转回 [Batch, Seq, Feat]
+        transformed = transformed.transpose(0, 1).contiguous();
+
+        // 6. Masking & Aggregation (Sum)
+        Tensor validMask = maskBool.unsqueeze(2).expand_as(transformed).to(torch.ScalarType.Float);
+        Tensor sum = transformed.mul(validMask).sum(new long[]{1}, false, new ScalarTypeOptional());
+
+        return sum;
+    }
+
+    //    public PatchTransformerAggregation(long channels, long numHeads, long numLayers) {
+//
+//        // 1. 定义 Encoder Layer
+//        TransformerEncoderLayerOptions layerOpts = new TransformerEncoderLayerOptions(channels, numHeads);
+//        layerOpts.dim_feedforward().put(channels * 2);
+
+    /// /        layerOpts.batch_first().put(true); // 关键: 输入为 [//Batch, Seq, Feat]
+//
+//        TransformerEncoderLayerImpl encoderLayer = new TransformerEncoderLayerImpl(layerOpts);
+//
+//        // 2. 定义 Encoder (堆叠多层)
+//        TransformerEncoderOptions encoderOpts = new TransformerEncoderOptions(layerOpts,numLayers);
+//        encoderOpts.num_layers().put(numLayers);
+//        this.transformerEncoder = new TransformerEncoderImpl(encoderOpts); //encoderLayer
+//
+//        register_module("transformerEncoder", transformerEncoder);
+//    }
+
+//    @Override
+    public Tensor forward2(Tensor x, Tensor index, long dimSize) {
         // 1. 稀疏转稠密
         // 填充 0.0
         Tensor[] denseData = AggrUtils.to_dense_batch(x, index, dimSize, 0.0f);
@@ -40,7 +131,7 @@ public class PatchTransformerAggregation extends Aggregation {
 
         long maxDeg = denseX.size(1);
         if (maxDeg == 0) {
-            return torch.zeros(new long[]{dimSize, x.size(1)}, x.options());
+            return zeros(new long[]{dimSize, x.size(1)}, x.options());
         }
 
         // 2. 构造 Padding Mask

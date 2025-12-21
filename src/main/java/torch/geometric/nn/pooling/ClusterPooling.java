@@ -2,10 +2,9 @@ package torch.geometric.nn.pooling;
 
 import org.bytedeco.pytorch.*;
 import org.bytedeco.pytorch.global.torch;
-import org.bytedeco.pytorch.Module;
-import org.bytedeco.pytorch.global.torch;
-import torch.geometric.Parameter;
 import torch.geometric.utils.AggrUtils;
+
+import static org.bytedeco.pytorch.global.torch.*;
 
 //import static torch.geometric.nn.pooling.PointOps.knn;
 
@@ -39,7 +38,7 @@ public class ClusterPooling {
         long N = x.size(0);
         Tensor col = approx_knn(x, k, batch, projDim);
 
-        Tensor row = torch.arange(new Scalar(N), x.options()).unsqueeze(1).expand(new long[]{N, k});
+        Tensor row = arange(new Scalar(N), x.options()).unsqueeze(1).expand(new long[]{N, k});
         row = row.reshape(N * k);
         col = col.reshape(N * k);
 
@@ -58,7 +57,7 @@ public class ClusterPooling {
 
         // 2. Create Row indices [N, k]
         // 0,0,0... 1,1,1...
-        Tensor row = torch.arange(new Scalar(N), x.options()).unsqueeze(1).expand(new long[]{N, k});
+        Tensor row = arange(new Scalar(N), x.options()).unsqueeze(1).expand(new long[]{N, k});
 
         // 3. Flatten & Stack
         row = row.reshape(N * k);
@@ -101,12 +100,66 @@ public class ClusterPooling {
     // --- Farthest Point Sampling ---
 
     /**
+     * 最远点采样 (FPS) 修复版
+     *
+     * @param x          输入点云 [B, N, D]
+     * @param numSamples 采样点数 M
+     * @return 采样点的索引 [B, M]
+     */
+    public static Tensor fps(Tensor x, int numSamples) {
+        long B = x.size(0);
+        long N = x.size(1);
+
+        // 1. 初始化结果 [B, M]
+        Tensor centroids = zeros(new long[]{B, numSamples},
+                x.options().dtype(new ScalarTypeOptional(torch.ScalarType.Long)));
+
+        // 2. 初始化距离 [B, N]，代表每个点到已选集合的最短距离
+        // 使用 1e10 代替 1e20 防止精度溢出
+        Tensor distance = torch.full(new long[]{B, N}, new Scalar(1e10), x.options());
+
+        // 3. 随机选择或固定选择第一个采样点 [B]
+        Tensor farthest = zeros(new long[]{B},
+                x.options().dtype(new ScalarTypeOptional(torch.ScalarType.Long)));
+
+        // 用于高级索引的 batch 索引 [B]
+        Tensor batchIndices = arange(new Scalar(0), new Scalar(B),
+                x.options().dtype(new ScalarTypeOptional(torch.ScalarType.Long)));
+
+        for (int i = 0; i < numSamples; i++) {
+            // --- 修复点 1: 记录当前选出的点索引 ---
+            // centroids[:, i] = farthest
+            centroids.select(1, i).copy_(farthest);
+
+            // --- 修复点 2: 获取当前采样点的坐标 [B, 1, D] ---
+            // 替代复杂的 index_put，使用 gather 逻辑
+            // 先通过 batchIndices 和 farthest 选出点坐标
+            // x.index(batchIndices, farthest) -> [B, D]
+            Tensor centroid = x.index(new TensorIndexVector(new TensorIndex(batchIndices), new TensorIndex(farthest))).unsqueeze(1);
+
+            // 3. 计算所有点到当前采样点的欧式距离平方 [B, N]
+            // dist = sum((x - centroid)^2, dim=2)
+            Tensor dist = x.subtract(centroid).pow(new Scalar(2.0)).sum(new long[]{2}, false, new ScalarTypeOptional(torch.ScalarType.Float));
+
+            // --- 修复点 3: 更新全局最短距离 ---
+            // distance = min(distance, dist) 
+            // 这种写法最稳健，完全避开 mask 和 index_put_ 的 Slice 报错
+            distance = torch.min(distance, dist);
+
+            // 5. 选出下一个最远点：距离已选集合最远的点
+            // farthest = argmax(distance, dim=1)
+            farthest = distance.max(1).get1();
+        }
+
+        return centroids;
+    }
+    /**
      * Farthest Point Sampling (Batched)
      * @param x [B, N, D] (注意：FPS通常需要 batch first 格式以并行化)
      * @param numSamples 采样数 (M)
      * @return indices [B, M]
      */
-    public static Tensor fps(Tensor x, int numSamples) {
+    public static Tensor fpss(Tensor x, int numSamples) {
         long B = x.size(0);
         long N = x.size(1);
         long D = x.size(2);
@@ -114,7 +167,7 @@ public class ClusterPooling {
         Device device = x.device();
 
         // 存储结果索引 [B, M]
-        Tensor centroids = torch.zeros(new long[]{B, numSamples}, x.options().dtype(new ScalarTypeOptional(torch.ScalarType.Long)));
+        Tensor centroids = zeros(new long[]{B, numSamples}, x.options().dtype(new ScalarTypeOptional(torch.ScalarType.Long)));
 
         // 存储每个点到“已选集合”的最短距离 [B, N]
         // 初始为无穷大
@@ -125,7 +178,7 @@ public class ClusterPooling {
         Tensor farthest = torch.randint(N, new long[]{B}, x.options().dtype(new ScalarTypeOptional(torch.ScalarType.Long)));
 
         // 生成 Batch 索引 [0, 1, ..., B-1]
-        Tensor batchIndices = torch.arange(new Scalar(B), x.options().dtype(new ScalarTypeOptional(torch.ScalarType.Long)));
+        Tensor batchIndices = arange(new Scalar(B), x.options().dtype(new ScalarTypeOptional(torch.ScalarType.Long)));
 
         for (int i = 0; i < numSamples; i++) {
             // 1. 记录当前选出的最远点 torch.all() 表示对所有 batch 都操作//
@@ -402,5 +455,82 @@ public class ClusterPooling {
 
         // sum(dim=1) -> [N, C]
         return weightedFeat.sum(new long[]{1}, false, new ScalarTypeOptional(torch.ScalarType.Float));
+    }
+
+
+    /**
+     * Voxel Grid Pooling (体素栅格下采样)
+     *
+     * @param pos   点云坐标 [N, 3]
+     * @param batch 批次索引 [N]
+     * @param size  体素大小 (如 0.05)
+     * @return 聚合后的新点坐标和所属 batch
+     */
+    public static VoxelOutput voxel_grid(Tensor pos, Tensor batch, double size) {
+        // 1. 数据准备
+        pos = pos.contiguous();
+        Scalar sSize = new Scalar(size);
+
+        // 2. 计算每个维度的体素坐标
+        // 归一化坐标：(pos - min) / size
+        Tensor minPos = pos.min(0, true).get0(); // [1, 3]
+        Tensor gridCoords = pos.subtract(minPos).divide(sSize).floor(); // [N, 3]
+
+        // 3. 将 3D 坐标压缩为 1D 索引 (Voxel ID)
+        // 为了防止不同 batch 的点落在同一个 voxel_id，我们需要引入 batch 偏移
+        Tensor maxCoords = gridCoords.max(0).get0().add(new Scalar(1.0));
+
+        // 映射公式: id = x + y * max_x + z * max_x * max_y + batch * offset
+        Tensor vX = gridCoords.select(1, 0);
+        Tensor vY = gridCoords.select(1, 1);
+        Tensor vZ = gridCoords.select(1, 2);
+
+        long mx = maxCoords.index(new TensorIndexVector(new TensorIndex(0))).item().toLong();
+        long my = maxCoords.index(new TensorIndexVector(new TensorIndex(1))).item().toLong();
+
+        Tensor voxelId = vX.add(vY.multiply(new Scalar(mx)))
+                .add(vZ.multiply(new Scalar(mx * my)));
+
+        // 如果有 batch 信息，叠加 batch 偏移量
+        if (batch != null) {
+            long offset = mx * my * (maxCoords.index(new TensorIndexVector(new TensorIndex(2))).item().toLong() + 1);
+            voxelId = voxelId.add(batch.multiply(new Scalar(offset)));
+        }
+
+        // 4. 使用 inverse 映射将稀疏的 voxelId 转换为连续的 cluster 索引 [0, K-1]
+        // 这是为了方便后续 scatter 操作
+        Tensor[] uniqueResult = _unique(voxelId);
+        Tensor cluster = uniqueResult[1]; // 获取每个点对应的连续索引
+        long numClusters = uniqueResult[0].size(0);
+
+        // 5. 聚合特征 (重心采样)
+        Tensor newPos = zeros(new long[]{numClusters, 3}, pos.options());
+        Tensor expandedCluster = cluster.unsqueeze(1).expand_as(pos);
+
+        // 求和
+        newPos = newPos.scatter_add(0, expandedCluster, pos);
+
+        // 计数并求均值
+        Tensor count = zeros(new long[]{numClusters, 1}, pos.options());
+        count = count.scatter_add(0, cluster.unsqueeze(1), ones(new long[]{pos.size(0), 1}, pos.options()));
+        newPos = newPos.divide(count.clamp_min(new Scalar(1.0)));
+
+        // 6. 获取新点的 batch 归属 (取每个 cluster 中第一个点的 batch)
+        Tensor newBatch = null;
+        if (batch != null) {
+            newBatch = zeros(new long[]{numClusters}, batch.options());
+            newBatch = newBatch.scatter(0, cluster, batch); // 后面的会覆盖前面的，但同一个 voxel 里的 batch 是一样的
+        }
+
+        return new VoxelOutput(newPos, newBatch, cluster);
+    }
+
+    // 内部辅助方法：处理 unique 逻辑
+    private static Tensor[] _unique(Tensor input) {
+        // 调用 LibTorch 的 unique 方法
+        // 返回: {unique_values, inverse_indices}
+        //torch.unique(input, sorted=True, return_inverse=False, return_counts=False, dim=None) → tuple[Tensor, Tensor, Tensor][source]
+        var res = torch.unique_consecutive(input, true, true, new LongOptional());
+        return new Tensor[]{res.get0(), res.get1()};
     }
 }
